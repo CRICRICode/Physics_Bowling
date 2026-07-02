@@ -6,7 +6,7 @@
 #include "GameFramework/HUD.h"
 #include "BowlingHUD.generated.h"
 
-UCLASS()
+UCLASS(Blueprintable, BlueprintType)
 class PHYSICS_BOWLING_API ABowlingHUD : public AHUD
 {
 	GENERATED_BODY()
@@ -23,4 +23,3 @@ private:
 	FLinearColor cMessageColor = FLinearColor::White;
 	float fMessageEndTime = 0.0f;
 };
-

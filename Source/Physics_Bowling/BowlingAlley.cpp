@@ -42,6 +42,24 @@ ABowlingAlley::ABowlingAlley()
 		Backstop->SetStaticMesh(CubeMesh.Object);
 	}
 
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	for (int32 iPinPreview = 0; iPinPreview < 10; ++iPinPreview)
+	{
+		const FName PreviewName(*FString::Printf(TEXT("PinPreview_%02d"), iPinPreview + 1));
+		UStaticMeshComponent* pPinPreview = CreateDefaultSubobject<UStaticMeshComponent>(PreviewName);
+		pPinPreview->SetupAttachment(SceneRoot);
+		pPinPreview->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		pPinPreview->SetHiddenInGame(true);
+		pPinPreview->SetRelativeScale3D(FVector(0.13f, 0.13f, 0.48f));
+		pPinPreview->SetMobility(EComponentMobility::Static);
+		if (CylinderMesh.Succeeded())
+		{
+			pPinPreview->SetStaticMesh(CylinderMesh.Object);
+		}
+
+		PinPreviewMeshes.Add(pPinPreview);
+	}
+
 	ConfigureLanePiece(LaneDeck, FVector(850.0f, 0.0f, -4.0f), FVector(19.0f, 1.10f, 0.08f));
 	ConfigureLanePiece(PinDeck, FVector(1640.0f, 0.0f, -3.5f), FVector(3.4f, 1.25f, 0.07f));
 	ConfigureLanePiece(LeftGutter, FVector(850.0f, -67.0f, -8.0f), FVector(19.0f, 0.18f, 0.08f));
@@ -49,6 +67,13 @@ ABowlingAlley::ABowlingAlley()
 	ConfigureLanePiece(Backstop, FVector(1785.0f, 0.0f, 38.0f), FVector(0.16f, 1.55f, 0.84f));
 
 	PinClass = ABowlingPin::StaticClass();
+}
+
+void ABowlingAlley::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	UpdatePinPreviewMeshes();
 }
 
 void ABowlingAlley::BeginPlay()
@@ -83,14 +108,11 @@ void ABowlingAlley::SpawnPins()
 
 	for (int32 iRow = 0; iRow < 4; ++iRow)
 	{
-		const float fRowX = fHeadPinX + (fPinSpacing * iRow);
-		const float fFirstY = -0.5f * fPinSpacing * iRow;
-
 		for (int32 iColumn = 0; iColumn <= iRow; ++iColumn)
 		{
-			const float fPinY = fFirstY + (fPinSpacing * iColumn);
-			const FVector vLocalPinLocation(fRowX, fPinY, 24.0f);
-			const FTransform tPinTransform(FRotator::ZeroRotator, GetActorTransform().TransformPosition(vLocalPinLocation));
+			const FVector vLocalPinLocation = GetLocalPinLocation(iRow, iColumn);
+			const FVector vWorldPinLocation = GetActorTransform().TransformPosition(vLocalPinLocation);
+			const FTransform tPinTransform(GetActorRotation(), vWorldPinLocation);
 
 			FActorSpawnParameters SpawnParameters;
 			SpawnParameters.Owner = this;
@@ -99,11 +121,40 @@ void ABowlingAlley::SpawnPins()
 			ABowlingPin* pPin = GetWorld()->SpawnActor<ABowlingPin>(PinClass, tPinTransform, SpawnParameters);
 			if (pPin)
 			{
+				pPin->ResetPinOnSurface(vWorldPinLocation, GetActorRotation(), vWorldPinLocation.Z);
 				aSpawnedPins.Add(pPin);
-				aPinStartTransforms.Add(tPinTransform);
+				aPinStartTransforms.Add(pPin->GetActorTransform());
 			}
 		}
 	}
+}
+
+void ABowlingAlley::UpdatePinPreviewMeshes()
+{
+	int32 iPreviewIndex = 0;
+	for (int32 iRow = 0; iRow < 4; ++iRow)
+	{
+		for (int32 iColumn = 0; iColumn <= iRow; ++iColumn)
+		{
+			if (PinPreviewMeshes.IsValidIndex(iPreviewIndex) && PinPreviewMeshes[iPreviewIndex])
+			{
+				PinPreviewMeshes[iPreviewIndex]->SetRelativeLocation(GetLocalPinLocation(iRow, iColumn));
+				PinPreviewMeshes[iPreviewIndex]->SetRelativeRotation(FRotator::ZeroRotator);
+				PinPreviewMeshes[iPreviewIndex]->SetVisibility(true);
+			}
+
+			++iPreviewIndex;
+		}
+	}
+}
+
+FVector ABowlingAlley::GetLocalPinLocation(int32 iRow, int32 iColumn) const
+{
+	const float fRowX = fHeadPinX + (fPinSpacing * iRow);
+	const float fFirstY = -0.5f * fPinSpacing * iRow;
+	const float fPinY = fFirstY + (fPinSpacing * iColumn);
+
+	return FVector(fRowX, fPinY, fPinSurfaceZ);
 }
 
 void ABowlingAlley::ResetPins()

@@ -51,8 +51,8 @@ void ABowlingPlayerPawn::BeginPlay()
 {
 	Super::BeginPlay();
 
-	SetActorLocationAndRotation(FVector(0.0f, 0.0f, fPlayfieldZ), FRotator::ZeroRotator);
 	CacheHelpers();
+	AlignToAlley();
 	EnsureBallExists();
 	ResetBallForNextThrow();
 
@@ -87,7 +87,13 @@ void ABowlingPlayerPawn::Tick(float DeltaSeconds)
 		CacheHelpers();
 	}
 
-	if (!FMath::IsNearlyZero(fAdjustAxis))
+	if (CachedAlley && !bHasAlignedToAlley && !bWaitingForAutoReset)
+	{
+		AlignToAlley();
+		ResetBallForNextThrow();
+	}
+
+	if (!bWaitingForAutoReset && !FMath::IsNearlyZero(fAdjustAxis))
 	{
 		if (eAdjustmentMode == EBowlingAdjustmentMode::LanePosition)
 		{
@@ -111,17 +117,36 @@ void ABowlingPlayerPawn::Tick(float DeltaSeconds)
 	if (bWaitingForAutoReset && CurrentBall)
 	{
 		fThrowElapsedTimer += DeltaSeconds;
+		fFarthestBallLaneXThisThrow = FMath::Max(fFarthestBallLaneXThisThrow, GetBallLaneX());
 
 		const bool bBallStopped = !CurrentBall->IsBallMoving();
-		const bool bBallPastDeck = CurrentBall->GetActorLocation().X > fBallOutOfPlayX;
-		if (bBallStopped || bBallPastDeck)
+		const bool bBallPastDeck = HasBallLeftLaneEnd();
+		const bool bBallReachedResolveArea = HasBallReachedResolveArea();
+		if (bBallPastDeck || (bBallStopped && bBallReachedResolveArea))
 		{
 			fAutoResetTimer += DeltaSeconds;
-		}
 
-		if (fAutoResetTimer >= fAutoResetDelay || fThrowElapsedTimer >= fMaxThrowResolveTime)
+			if (fAutoResetTimer >= fAutoResetDelay || fThrowElapsedTimer >= fMaxThrowResolveTime)
+			{
+				ResolveCompletedThrow();
+			}
+		}
+		else if (bBallReachedResolveArea && fThrowElapsedTimer >= fMaxThrowResolveTime)
 		{
 			ResolveCompletedThrow();
+		}
+		else if (bBallStopped || fThrowElapsedTimer >= fMaxIncompleteThrowTime)
+		{
+			fAutoResetTimer += DeltaSeconds;
+
+			if (fAutoResetTimer >= fShortThrowResetDelay)
+			{
+				ResetIncompleteThrow();
+			}
+		}
+		else
+		{
+			fAutoResetTimer = 0.0f;
 		}
 	}
 
@@ -183,26 +208,42 @@ void ABowlingPlayerPawn::ReleaseThrowDrag()
 	bIsDraggingThrow = false;
 
 	float fRecentForwardTravel = 0.0f;
+	float fRecentBackwardTravel = 0.0f;
 	float fRecentSideDelta = 0.0f;
 	float fRecentTime = 0.0f;
 	float fPeakForwardSpeed = 0.0f;
+	float fPeakBackwardSpeed = 0.0f;
 
 	for (const FMouseDragSample& Sample : aRecentDragSamples)
 	{
-		const float fForwardSampleTravel = FMath::Abs(Sample.fForwardDelta);
+		const float fForwardSampleTravel = FMath::Max(Sample.fForwardDelta, 0.0f);
+		const float fBackwardSampleTravel = FMath::Max(-Sample.fForwardDelta, 0.0f);
 		fRecentForwardTravel += fForwardSampleTravel;
+		fRecentBackwardTravel += fBackwardSampleTravel;
 		fRecentSideDelta += Sample.fSideDelta;
 		fRecentTime += Sample.fDeltaTime;
 
 		if (Sample.fDeltaTime > KINDA_SMALL_NUMBER)
 		{
 			fPeakForwardSpeed = FMath::Max(fPeakForwardSpeed, fForwardSampleTravel / Sample.fDeltaTime);
+			fPeakBackwardSpeed = FMath::Max(fPeakBackwardSpeed, fBackwardSampleTravel / Sample.fDeltaTime);
 		}
 	}
 
 	const float fAverageForwardSpeed = fRecentTime > KINDA_SMALL_NUMBER ? fRecentForwardTravel / fRecentTime : 0.0f;
 	const float fForwardReleaseSpeed = FMath::Max(fAverageForwardSpeed, fPeakForwardSpeed * fPeakReleaseSpeedWeight);
+	const float fAverageBackwardSpeed = fRecentTime > KINDA_SMALL_NUMBER ? fRecentBackwardTravel / fRecentTime : 0.0f;
+	const float fBackwardReleaseSpeed = FMath::Max(fAverageBackwardSpeed, fPeakBackwardSpeed * fPeakReleaseSpeedWeight);
 	const float fSideReleaseSpeed = fRecentTime > KINDA_SMALL_NUMBER ? fRecentSideDelta / fRecentTime : 0.0f;
+
+	if (fBackwardReleaseSpeed >= fMinimumReleaseSpeed && fBackwardReleaseSpeed > fForwardReleaseSpeed)
+	{
+		if (CachedHUD)
+		{
+			CachedHUD->ShowTemporaryMessage(TEXT("Gesto al contrario: spingi il mouse in avanti."), 2.0f, FLinearColor(1.0f, 0.35f, 0.22f));
+		}
+		return;
+	}
 
 	if (fForwardReleaseSpeed < fMinimumReleaseSpeed)
 	{
@@ -228,6 +269,12 @@ void ABowlingPlayerPawn::ReleaseThrowDrag()
 	bWaitingForAutoReset = true;
 	fAutoResetTimer = 0.0f;
 	fThrowElapsedTimer = 0.0f;
+	fFarthestBallLaneXThisThrow = GetBallLaneX();
+
+	if (AimGuideBody)
+	{
+		AimGuideBody->SetHiddenInGame(true);
+	}
 
 	if (CachedHUD)
 	{
@@ -266,6 +313,7 @@ void ABowlingPlayerPawn::ResetBallForNextThrow()
 	bWaitingForAutoReset = false;
 	fAutoResetTimer = 0.0f;
 	fThrowElapsedTimer = 0.0f;
+	fFarthestBallLaneXThisThrow = GetBallLaneX();
 	aRecentDragSamples.Reset();
 	UpdateAimGuide();
 }
@@ -353,6 +401,19 @@ void ABowlingPlayerPawn::ResolveCompletedThrow()
 	}
 }
 
+void ABowlingPlayerPawn::ResetIncompleteThrow()
+{
+	bWaitingForAutoReset = false;
+	fAutoResetTimer = 0.0f;
+	fThrowElapsedTimer = 0.0f;
+	ResetBallForNextThrow();
+
+	if (CachedHUD)
+	{
+		CachedHUD->ShowTemporaryMessage(TEXT("Tiro corto: la palla non ha raggiunto i birilli. Riprova."), 2.4f, FLinearColor(1.0f, 0.70f, 0.25f));
+	}
+}
+
 void ABowlingPlayerPawn::AdvanceToNextFrame(const FString& sResultMessage)
 {
 	FString sFullMessage = sResultMessage;
@@ -414,15 +475,57 @@ void ABowlingPlayerPawn::CacheHelpers()
 
 	for (TActorIterator<ABowlingAlley> It(GetWorld()); It; ++It)
 	{
-		CachedAlley = *It;
-		break;
+		if (It->IsGameplayAlley())
+		{
+			CachedAlley = *It;
+			break;
+		}
+
+		if (!CachedAlley)
+		{
+			CachedAlley = *It;
+		}
 	}
+
+	if (!CurrentBall)
+	{
+		for (TActorIterator<ABowlingBall> It(GetWorld()); It; ++It)
+		{
+			CurrentBall = *It;
+			break;
+		}
+	}
+}
+
+void ABowlingPlayerPawn::AlignToAlley()
+{
+	if (!bAlignToGameplayAlley)
+	{
+		bHasAlignedToAlley = true;
+		return;
+	}
+
+	if (CachedAlley)
+	{
+		SetActorLocationAndRotation(CachedAlley->GetActorLocation(), CachedAlley->GetActorRotation());
+		bHasAlignedToAlley = true;
+		return;
+	}
+
+	SetActorLocationAndRotation(FVector(0.0f, 0.0f, fPlayfieldZ), FRotator::ZeroRotator);
+	bHasAlignedToAlley = false;
 }
 
 void ABowlingPlayerPawn::UpdateAimGuide()
 {
 	if (!AimGuideBody)
 	{
+		return;
+	}
+
+	if (bWaitingForAutoReset)
+	{
+		AimGuideBody->SetHiddenInGame(true);
 		return;
 	}
 
@@ -492,6 +595,30 @@ FVector ABowlingPlayerPawn::GetBallStartLocation() const
 FVector ABowlingPlayerPawn::GetShotDirection() const
 {
 	return FRotator(0.0f, fAimYawDegrees, 0.0f).RotateVector(GetActorForwardVector()).GetSafeNormal();
+}
+
+float ABowlingPlayerPawn::GetBallLaneX() const
+{
+	if (!CurrentBall)
+	{
+		return fBallStartX;
+	}
+
+	const FTransform& tReferenceTransform = CachedAlley
+		? CachedAlley->GetActorTransform()
+		: GetActorTransform();
+
+	return tReferenceTransform.InverseTransformPosition(CurrentBall->GetActorLocation()).X;
+}
+
+bool ABowlingPlayerPawn::HasBallReachedResolveArea() const
+{
+	return fFarthestBallLaneXThisThrow >= fMinimumThrowResolveX;
+}
+
+bool ABowlingPlayerPawn::HasBallLeftLaneEnd() const
+{
+	return fFarthestBallLaneXThisThrow >= fBallOutOfPlayX || GetBallLaneX() >= fBallOutOfPlayX;
 }
 
 FString ABowlingPlayerPawn::GetModeLabel() const

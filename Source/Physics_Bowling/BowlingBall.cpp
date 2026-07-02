@@ -70,8 +70,9 @@ void ABowlingBall::Tick(float DeltaSeconds)
 	const FVector vRight = FVector::CrossProduct(FVector::UpVector, vForward).GetSafeNormal();
 	const float fHookFade = 1.0f - FMath::Clamp(fHookAge / fMaxHookTime, 0.0f, 1.0f);
 	const float fHookForce = FMath::Clamp(fSpeed * fHookForcePerSpeed * FMath::Abs(fActiveSpin01) * fHookFade, 0.0f, fMaxHookForce);
+	const float fHookImpulse = fHookForce * DeltaSeconds;
 
-	BallMesh->AddForce(vRight * FMath::Sign(fActiveSpin01) * fHookForce, NAME_None, false);
+	BallMesh->AddImpulse(vRight * FMath::Sign(fActiveSpin01) * fHookImpulse, NAME_None, false);
 }
 
 void ABowlingBall::PrepareForThrow(const FVector& vLocation, const FRotator& rRotation)

@@ -15,7 +15,7 @@ class USceneComponent;
 class USpringArmComponent;
 class UStaticMeshComponent;
 
-UCLASS()
+UCLASS(Blueprintable, BlueprintType)
 class PHYSICS_BOWLING_API ABowlingPlayerPawn : public APawn
 {
 	GENERATED_BODY()
@@ -41,8 +41,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bowling|Components")
 	TObjectPtr<UStaticMeshComponent> AimGuideBody;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Ball")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Bowling|Ball")
 	TSubclassOf<ABowlingBall> BallClass;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bowling|Editor")
+	bool bAlignToGameplayAlley = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Bowling|Aim")
 	float fLaneOffset = 0.0f;
@@ -96,7 +99,16 @@ protected:
 	float fAutoResetDelay = 0.75f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Turn")
-	float fMaxThrowResolveTime = 4.5f;
+	float fShortThrowResetDelay = 0.80f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Turn")
+	float fMinimumThrowResolveX = 1450.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Turn")
+	float fMaxThrowResolveTime = 8.0f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Turn")
+	float fMaxIncompleteThrowTime = 12.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Turn")
 	float fBallOutOfPlayX = 1880.0f;
@@ -122,15 +134,20 @@ private:
 	void ResetBallForNextThrow();
 	void ResetPins();
 	void ResolveCompletedThrow();
+	void ResetIncompleteThrow();
 	void AdvanceToNextFrame(const FString& sResultMessage);
 	void EnsureBallExists();
 	void CacheHelpers();
+	void AlignToAlley();
 	void UpdateAimGuide();
 	void UpdateHudStatus() const;
 	void AddDragSample(float DeltaSeconds);
 
 	FVector GetBallStartLocation() const;
 	FVector GetShotDirection() const;
+	float GetBallLaneX() const;
+	bool HasBallReachedResolveArea() const;
+	bool HasBallLeftLaneEnd() const;
 	FString GetModeLabel() const;
 
 	UPROPERTY()
@@ -147,6 +164,7 @@ private:
 
 	bool bIsDraggingThrow = false;
 	bool bWaitingForAutoReset = false;
+	bool bHasAlignedToAlley = false;
 	float fAdjustAxis = 0.0f;
 	float fMouseDeltaXThisFrame = 0.0f;
 	float fMouseDeltaYThisFrame = 0.0f;
@@ -154,6 +172,7 @@ private:
 	float fAccumulatedSideDrag = 0.0f;
 	float fAutoResetTimer = 0.0f;
 	float fThrowElapsedTimer = 0.0f;
+	float fFarthestBallLaneXThisThrow = 0.0f;
 	int32 iCurrentSet = 1;
 	int32 iCurrentFrame = 1;
 	int32 iThrowInFrame = 1;

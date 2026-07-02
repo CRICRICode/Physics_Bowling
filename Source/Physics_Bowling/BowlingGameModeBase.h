@@ -8,7 +8,7 @@
 
 class ABowlingAlley;
 
-UCLASS()
+UCLASS(Blueprintable, BlueprintType)
 class PHYSICS_BOWLING_API ABowlingGameModeBase : public AGameModeBase
 {
 	GENERATED_BODY()
@@ -17,6 +17,7 @@ public:
 	ABowlingGameModeBase();
 
 	virtual void BeginPlay() override;
+	virtual void RestartPlayer(AController* NewPlayer) override;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling")

@@ -9,7 +9,7 @@
 class UPhysicalMaterial;
 class UStaticMeshComponent;
 
-UCLASS()
+UCLASS(Blueprintable, BlueprintType)
 class PHYSICS_BOWLING_API ABowlingBall : public AActor
 {
 	GENERATED_BODY()
@@ -47,7 +47,7 @@ protected:
 	float fBallMassKg = 7.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Physics", meta = (ClampMin = "0.0"))
-	float fMinLaunchImpulse = 2600.0f;
+	float fMinLaunchImpulse = 4200.0f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Physics", meta = (ClampMin = "0.0"))
 	float fMaxLaunchImpulse = 9000.0f;

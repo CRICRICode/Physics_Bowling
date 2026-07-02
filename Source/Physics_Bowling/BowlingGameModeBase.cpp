@@ -5,6 +5,7 @@
 #include "BowlingAlley.h"
 #include "BowlingHUD.h"
 #include "BowlingPlayerPawn.h"
+#include "GameFramework/Controller.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -20,6 +21,23 @@ void ABowlingGameModeBase::BeginPlay()
 	Super::BeginPlay();
 
 	EnsureAlleyExists();
+}
+
+void ABowlingGameModeBase::RestartPlayer(AController* NewPlayer)
+{
+	if (NewPlayer && !NewPlayer->GetPawn() && GetWorld())
+	{
+		for (TActorIterator<ABowlingPlayerPawn> It(GetWorld()); It; ++It)
+		{
+			if (!It->GetController())
+			{
+				NewPlayer->Possess(*It);
+				return;
+			}
+		}
+	}
+
+	Super::RestartPlayer(NewPlayer);
 }
 
 void ABowlingGameModeBase::EnsureAlleyExists()
