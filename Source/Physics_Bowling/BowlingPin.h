@@ -7,6 +7,7 @@
 #include "BowlingPin.generated.h"
 
 class UPhysicalMaterial;
+class USoundBase;
 class UStaticMeshComponent;
 
 UCLASS(Blueprintable, BlueprintType)
@@ -18,6 +19,7 @@ public:
 	ABowlingPin();
 
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Bowling|Pin")
 	void ResetPin(const FVector& vLocation, const FRotator& rRotation);
@@ -59,6 +61,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Physics")
 	float fKnockdownUpDotThreshold = 0.72f;
 
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Bowling|Audio")
+	TObjectPtr<USoundBase> PinFallSound;
+
 private:
 	void RestorePinForPlay();
 	void SnapBaseToSurface(float fSurfaceWorldZ);
@@ -68,4 +73,5 @@ private:
 	FVector vInitialLocation = FVector::ZeroVector;
 	FRotator rInitialRotation = FRotator::ZeroRotator;
 	bool bIsOutOfPlay = false;
+	bool bHasPlayedFallSound = false;
 };

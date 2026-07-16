@@ -4,12 +4,14 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Kismet/GameplayStatics.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
 ABowlingPin::ABowlingPin()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
 
 	PinPhysicsMaterial = CreateDefaultSubobject<UPhysicalMaterial>(TEXT("PinPhysicsMaterial"));
 	PinPhysicsMaterial->Friction = 0.82f;
@@ -22,8 +24,6 @@ ABowlingPin::ABowlingPin()
 	PinVisual->SetSimulatePhysics(false);
 	PinVisual->SetLinearDamping(0.08f);
 	PinVisual->SetAngularDamping(fRestingAngularDamping);
-	PinVisual->SetMassOverrideInKg(NAME_None, fPinMassKg, true);
-	PinVisual->SetPhysMaterialOverride(PinPhysicsMaterial);
 	PinVisual->SetRelativeScale3D(FVector(0.13f, 0.13f, 0.48f));
 	PinVisual->BodyInstance.bUseCCD = true;
 
@@ -31,6 +31,12 @@ ABowlingPin::ABowlingPin()
 	if (CylinderMesh.Succeeded())
 	{
 		PinVisual->SetStaticMesh(CylinderMesh.Object);
+	}
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> PinFallSoundAsset(TEXT("/Game/Sound/Pin_Fall.Pin_Fall"));
+	if (PinFallSoundAsset.Succeeded())
+	{
+		PinFallSound = PinFallSoundAsset.Object;
 	}
 }
 
@@ -42,6 +48,24 @@ void ABowlingPin::BeginPlay()
 	rInitialRotation = GetActorRotation();
 	ConfigurePhysicsBody();
 	PutPinToRest();
+}
+
+void ABowlingPin::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (bIsOutOfPlay || bHasPlayedFallSound || !PinFallSound)
+	{
+		return;
+	}
+
+	const float fUpDot = FVector::DotProduct(GetActorUpVector(), FVector::UpVector);
+	if (fUpDot < fKnockdownUpDotThreshold)
+	{
+		// Ogni birillo genera una propria istanza audio, quindi piu cadute possono sovrapporsi.
+		UGameplayStatics::PlaySoundAtLocation(this, PinFallSound, PinVisual->GetComponentLocation());
+		bHasPlayedFallSound = true;
+	}
 }
 
 void ABowlingPin::ResetPin(const FVector& vLocation, const FRotator& rRotation)
@@ -85,6 +109,7 @@ void ABowlingPin::MarkOutOfPlay(const FVector& vStorageLocation)
 void ABowlingPin::RestorePinForPlay()
 {
 	bIsOutOfPlay = false;
+	bHasPlayedFallSound = false;
 	SetActorHiddenInGame(false);
 	SetActorEnableCollision(true);
 
